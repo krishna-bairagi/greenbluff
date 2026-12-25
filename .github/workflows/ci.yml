@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Lint & format check
+        run: |
+          uv run ruff format --check src tests benchmarks examples
+          uv run ruff check src tests benchmarks examples
+
+      - name: Strict static typing
+        run: uv run mypy src
+
+      - name: Run full test suite
+        run: uv run pytest -v
+
+      - name: Run 24-case polyglot benchmark
+        run: uv run python benchmarks/run_benchmark.py
+
+      - name: Self-dogfood greenbluff audit
+        if: matrix.python-version == '3.12'
+        run: |
+          uv run greenbluff audit --no-mutate --fail-below 85 --sarif greenbluff.sarif
+
+      - name: Upload SARIF
+        if: always() && matrix.python-version == '3.12'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: greenbluff.sarif
